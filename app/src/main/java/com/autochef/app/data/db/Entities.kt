@@ -36,3 +36,31 @@ data class ShoppingItemEntity(
     val checked: Boolean = false,
     val sourceRecipe: String? = null
 )
+
+
+/** Phase 4: one real cook event (recorded by ViewModel.cookRecipe only). */
+@Entity(tableName = "cook_events")
+data class CookEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val recipeId: String,
+    val recipeTitle: String,
+    val emoji: String = "🍽️",
+    val epochDay: Long,
+    val kcalPerServing: Double = 0.0,
+    val proteinPerServingG: Double = 0.0,
+    val servings: Int = 1,
+    val usedExpiringSoon: Boolean = false
+)
+
+/** Phase 4: one explicit waste/discard event (never from a plain delete). */
+@Entity(tableName = "waste_events")
+data class WasteEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val itemName: String,
+    val emoji: String = "🥫",
+    val quantity: Double = 1.0,
+    val unit: String = "pc",
+    val category: String = "OTHER",
+    val epochDay: Long,
+    val reason: String = "OTHER"
+)

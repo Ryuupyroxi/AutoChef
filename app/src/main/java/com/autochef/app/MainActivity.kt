@@ -157,7 +157,8 @@ fun AutoChefApp(vm: AutoChefViewModel = viewModel()) {
                     onAdd = { showAddItem = true },
                     onEdit = { id -> editingId = id; showAddItem = true },
                     onDelete = { id -> vm.deleteFood(id) },
-                    onAdjust = { id, delta -> vm.adjustQuantity(id, delta) }
+                    onAdjust = { id, delta -> vm.adjustQuantity(id, delta) },
+                    onWaste = { id -> vm.markWasted(id) }
                 )
                 Tab.RECIPES -> RecipesScreen(
                     state = state,

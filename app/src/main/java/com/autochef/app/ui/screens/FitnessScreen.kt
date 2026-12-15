@@ -54,8 +54,9 @@ fun FitnessScreen(
         .take(6)
 
     val logged = state.todayMeals
-    val kcal = logged.sumOf { it.recipe.caloriesPerServing }
-    val protein = logged.sumOf { it.recipe.proteinPerServing }
+    val kcal = state.kcalToday
+    val protein = state.proteinToday
+    val stats = state.kitchenStats
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -90,6 +91,28 @@ fun FitnessScreen(
                             "Logged ${logged.size} meal(s) today. ${encouragement(profile.goal, kcal, protein, profile)}",
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("🔥 Cook streaks & kitchen history", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Current streak: ${stats.currentCookStreakDays} day(s) · Longest: ${stats.longestCookStreakDays} · Cooks (30d): ${stats.cooksLast30Days}/${stats.totalCooks} total",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (stats.wasteEventsLast30Days > 0) {
+                        Text(
+                            "Waste (30d): ${stats.wasteEventsLast30Days} event(s) · " +
+                                stats.wasteByReason.entries.joinToString(", ") { "${it.key.label}: ${it.value}" } +
+                                if (stats.topWastedNames.isNotEmpty()) " · Most wasted: " + stats.topWastedNames.joinToString(", ") { "${it.first} ×${it.second}" } else "",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text("No waste logged in the last 30 days — sugoi, Senpai! 💚", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

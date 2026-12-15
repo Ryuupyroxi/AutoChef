@@ -66,3 +66,34 @@ interface ShoppingDao {
     @Query("SELECT COUNT(*) FROM shopping_lists")
     suspend fun countLists(): Int
 }
+
+
+@Dao
+interface CookDao {
+    @Query("SELECT * FROM cook_events ORDER BY epochDay ASC, id ASC")
+    fun observeAll(): Flow<List<CookEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(event: CookEventEntity): Long
+
+    @Query("DELETE FROM cook_events WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT COUNT(*) FROM cook_events")
+    suspend fun count(): Int
+}
+
+@Dao
+interface WasteDao {
+    @Query("SELECT * FROM waste_events ORDER BY epochDay DESC, id DESC")
+    fun observeAll(): Flow<List<WasteEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(event: WasteEventEntity): Long
+
+    @Query("DELETE FROM waste_events WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT COUNT(*) FROM waste_events")
+    suspend fun count(): Int
+}

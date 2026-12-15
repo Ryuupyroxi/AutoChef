@@ -38,8 +38,8 @@ fun HomeScreen(
     val fmt = DateTimeFormatter.ofPattern("MMM d")
     // Fitness stat only when the tab is enabled (Senpai: hideable dogfood).
     val showFitnessStat = state.profile.showFitnessTab
-    val kcalToday = state.todayMeals.sumOf { it.recipe.caloriesPerServing }
-    val proteinToday = state.todayMeals.sumOf { it.recipe.proteinPerServing }
+    val kcalToday = state.kcalToday
+    val proteinToday = state.proteinToday
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -82,7 +82,7 @@ fun HomeScreen(
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("🏋️ Fitness today", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "🔥 ${kcalToday.toInt()} / ${state.profile.dailyCalorieTarget} kcal   ·   💪 ${proteinToday.toInt()}g / ${state.profile.effectiveProteinTargetG}g protein",
+                            "🔥 ${kcalToday.toInt()} / ${state.profile.dailyCalorieTarget} kcal   ·   💪 ${proteinToday.toInt()}g / ${state.profile.effectiveProteinTargetG}g protein   ·   🔥 ${state.kitchenStats.currentCookStreakDays}d streak",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(

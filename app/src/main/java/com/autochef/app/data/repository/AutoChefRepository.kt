@@ -3,6 +3,8 @@ package com.autochef.app.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.autochef.app.data.db.AppDatabase
+import com.autochef.app.data.db.CookEventEntity
+import com.autochef.app.data.db.WasteEventEntity
 import com.autochef.app.data.db.FoodItemEntity
 import com.autochef.app.data.db.ShoppingItemEntity
 import com.autochef.app.data.db.ShoppingListEntity
@@ -16,10 +18,13 @@ import com.autochef.app.domain.Recipe
 import com.autochef.app.domain.IngredientTaxonomy
 import com.autochef.app.domain.RecipeIngredient
 import com.autochef.app.domain.RecipeMatcher
+import com.autochef.app.domain.CookEvent
 import com.autochef.app.domain.SeedData
 import com.autochef.app.domain.ShoppingListEngine
 import com.autochef.app.domain.StorageZone
 import com.autochef.app.domain.UserProfile
+import com.autochef.app.domain.WasteEvent
+import com.autochef.app.domain.WasteReason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -46,6 +51,13 @@ class AutoChefRepository(context: Context) {
     val inventory: Flow<List<FoodItem>> = db.foodItemDao().observeAll().map { rows -> rows.map { it.toDomain() } }
     val shoppingLists: Flow<List<ShoppingList>> =
         db.shoppingDao().observeLists().map { rows -> rows.map { ShoppingList(it.id, it.name) } }
+
+    // ---- Kitchen history (Phase 4: cook streaks + waste stats) ----
+
+    val cookEvents: Flow<List<CookEvent>> =
+        db.cookDao().observeAll().map { rows -> rows.map { it.toDomain() } }
+    val wasteEvents: Flow<List<WasteEvent>> =
+        db.wasteDao().observeAll().map { rows -> rows.map { it.toDomain() } }
 
     /**
      * Seed first-run data. Safe to call on every start: only seeds when the
@@ -127,6 +139,34 @@ class AutoChefRepository(context: Context) {
             }
         }
         dao.deleteDepleted()
+    }
+
+    /** Record a real cook. Called only from ViewModel.cookRecipe. */
+    suspend fun recordCook(event: CookEvent) = withContext(Dispatchers.IO) {
+        db.cookDao().insert(event.toEntity())
+    }
+
+    /** Record an explicit waste/discard. Plain deleteFood never calls this. */
+    suspend fun recordWaste(event: WasteEvent) = withContext(Dispatchers.IO) {
+        db.wasteDao().insert(event.toEntity())
+    }
+
+    /**
+     * Mark an inventory item as wasted: log the waste event, then remove the
+     * row. The user chooses the reason in the UI; this never auto-fires.
+     */
+    suspend fun markWasted(id: Long, reason: WasteReason) = withContext(Dispatchers.IO) {
+        val dao = db.foodItemDao()
+        val row = dao.getById(id) ?: return@withContext
+        val item = row.toDomain()
+        db.wasteDao().insert(
+            WasteEvent(
+                itemName = item.name, emoji = item.emoji, quantity = item.quantity,
+                unit = item.unit, category = item.category.name,
+                epochDay = LocalDate.now().toEpochDay(), reason = reason
+            ).toEntity()
+        )
+        dao.delete(id)
     }
 
     // ---- Shopping ----
@@ -215,6 +255,31 @@ class AutoChefRepository(context: Context) {
         expiryEpochDay = expiryEpochDay,
         source = runCatching { ItemSource.valueOf(source) }.getOrDefault(ItemSource.MANUAL),
         confidence = confidence, notes = notes
+    )
+
+    private fun CookEventEntity.toDomain() = CookEvent(
+        id = id, recipeId = recipeId, recipeTitle = recipeTitle, emoji = emoji,
+        epochDay = epochDay, kcalPerServing = kcalPerServing,
+        proteinPerServingG = proteinPerServingG, servings = servings,
+        usedExpiringSoon = usedExpiringSoon
+    )
+
+    private fun CookEvent.toEntity() = CookEventEntity(
+        id = id, recipeId = recipeId, recipeTitle = recipeTitle, emoji = emoji,
+        epochDay = epochDay, kcalPerServing = kcalPerServing,
+        proteinPerServingG = proteinPerServingG, servings = servings,
+        usedExpiringSoon = usedExpiringSoon
+    )
+
+    private fun WasteEventEntity.toDomain() = WasteEvent(
+        id = id, itemName = itemName, emoji = emoji, quantity = quantity, unit = unit,
+        category = category, epochDay = epochDay,
+        reason = runCatching { WasteReason.valueOf(reason) }.getOrDefault(WasteReason.OTHER)
+    )
+
+    private fun WasteEvent.toEntity() = WasteEventEntity(
+        id = id, itemName = itemName, emoji = emoji, quantity = quantity, unit = unit,
+        category = category, epochDay = epochDay, reason = reason.name
     )
 
     private fun FoodItem.toEntity() = FoodItemEntity(

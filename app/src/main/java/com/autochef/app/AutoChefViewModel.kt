@@ -9,7 +9,12 @@ import com.autochef.app.data.repository.ShoppingItem
 import com.autochef.app.domain.DetectedIngredient
 import com.autochef.app.domain.DietType
 import com.autochef.app.domain.FoodItem
+import com.autochef.app.domain.CookEvent
+import com.autochef.app.domain.ExpiryNotice
 import com.autochef.app.domain.ItemCategory
+import com.autochef.app.domain.KitchenHistoryEngine
+import com.autochef.app.domain.KitchenStats
+import com.autochef.app.domain.WasteReason
 import com.autochef.app.domain.ItemSource
 import com.autochef.app.domain.RecipeFilter
 import com.autochef.app.domain.RecipeMatch
@@ -25,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.combine as combine5
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -45,9 +51,17 @@ data class AutoChefUiState(
     val message: String? = null,
     val pendingDetections: List<DetectedIngredient> = emptyList(),
     val detecting: Boolean = false,
-    /** Meals cooked this session (Fitness tab "today so far"). Session-scoped MVP. */
-    val todayMeals: List<RecipeMatch> = emptyList()
+    /** Meals cooked this session (kept for detail/back-compat). */
+    val todayMeals: List<RecipeMatch> = emptyList(),
+    /** Phase 4 persisted kitchen history (real cook/waste events). */
+    val kitchenStats: KitchenStats = KitchenStats(),
+    val todayCooks: List<CookEvent> = emptyList(),
+    val expiryNotices: List<ExpiryNotice> = emptyList(),
+    val kcalToday: Double = 0.0,
+    val proteinToday: Double = 0.0
 )
+
+val AutoChefUiState.hasPersistedTodayCooks: Boolean get() = todayCooks.isNotEmpty()
 
 class AutoChefViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -82,6 +96,8 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
     private val _message = MutableStateFlow<String?>(null)
     private val _pendingDetections = MutableStateFlow<List<DetectedIngredient>>(emptyList())
     private val _detecting = MutableStateFlow(false)
+    private val _stateShopping = MutableStateFlow<List<ShoppingItem>>(emptyList())
+    private val _todayMeals = MutableStateFlow<List<RecipeMatch>>(emptyList())
 
     init {
         viewModelScope.launch {
@@ -99,26 +115,35 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private val _stateShopping = MutableStateFlow<List<ShoppingItem>>(emptyList())
-    private val _todayMeals = MutableStateFlow<List<RecipeMatch>>(emptyList())
-
     /** Transient detection/message flows collapsed to a single Triple so the
      *  outer combine stays within the 5-flow overload (coroutines 1.8.1). */
     private val transientFlow = combine(_message, _pendingDetections, _detecting) { msg, pending, detecting ->
         Triple(msg, pending, detecting)
     }
 
+    private val historyFlow = combine(repo.cookEvents, repo.wasteEvents) { cooks, wastes -> cooks to wastes }
+
     /** Full UI state merging DB flows + transient detection/message state + shopping items. */
-    val state: StateFlow<AutoChefUiState> = combine(
-        uiState, transientFlow, _stateShopping, _todayMeals
-    ) { base, triple, shopItems, todayMeals ->
+    val state: StateFlow<AutoChefUiState> = combine5(
+        uiState, transientFlow, _stateShopping, _todayMeals, historyFlow
+    ) { base, triple, shopItems, todayMeals, history ->
+        val (cooks, wastes) = history
+        val today = LocalDate.now().toEpochDay()
+        val stats = KitchenHistoryEngine.stats(cooks, wastes, today)
+        val (kcalT, proteinT) = KitchenHistoryEngine.todayTotals(cooks, today)
+        val todayCookEvents = cooks.filter { it.epochDay == today }
         base.copy(
             message = triple.first,
             pendingDetections = triple.second,
             detecting = triple.third,
             shoppingItems = shopItems,
             selectedListId = base.selectedListId ?: base.shoppingLists.firstOrNull()?.id,
-            todayMeals = todayMeals
+            todayMeals = todayMeals,
+            kitchenStats = stats,
+            todayCooks = todayCookEvents,
+            expiryNotices = KitchenHistoryEngine.expiryNotices(base.inventory, today),
+            kcalToday = kcalT,
+            proteinToday = proteinT
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AutoChefUiState())
 
@@ -230,7 +255,36 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
     fun cookRecipe(match: RecipeMatch) = viewModelScope.launch {
         repo.cookRecipe(match.have)
         _todayMeals.value = _todayMeals.value + match
+        // Phase 4: persist the real cook event (streaks/totals are derived from this).
+        val today = LocalDate.now().toEpochDay()
+        val expiringSoonIds = uiState.value
+            .expiringSoon
+            .map { it.id }
+            .toSet()
+        val usedExpiring = match.have.any { ing ->
+            uiState.value.inventory.any { item ->
+                item.id in expiringSoonIds && RecipeMatcher.namesMatch(item.name, ing.name)
+            }
+        }
+        repo.recordCook(
+            CookEvent(
+                recipeId = match.recipe.id,
+                recipeTitle = match.recipe.title,
+                emoji = match.recipe.emoji,
+                epochDay = today,
+                kcalPerServing = match.recipe.caloriesPerServing,
+                proteinPerServingG = match.recipe.proteinPerServing,
+                servings = match.recipe.servings,
+                usedExpiringSoon = usedExpiring
+            )
+        )
         _message.value = "Cooked ${match.recipe.title}! 🎉 Inventory updated."
+    }
+
+    /** Explicit waste/discard (never from a plain typo-delete). */
+    fun markWasted(id: Long, reason: WasteReason = WasteReason.EXPIRED) = viewModelScope.launch {
+        repo.markWasted(id, reason)
+        _message.value = "Logged as wasted — thanks for keeping stats honest! 🗑️"
     }
 
     /** Senpai opt-out: remove the Fitness tab everywhere (data kept, tab hidden). */

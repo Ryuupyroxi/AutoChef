@@ -39,7 +39,8 @@ fun InventoryScreen(
     onAdd: () -> Unit,
     onEdit: (Long) -> Unit,
     onDelete: (Long) -> Unit,
-    onAdjust: (Long, Double) -> Unit
+    onAdjust: (Long, Double) -> Unit,
+    onWaste: (Long) -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var zoneFilter by remember { mutableStateOf<StorageZone?>(null) }
@@ -105,7 +106,7 @@ fun InventoryScreen(
                     Text("${zoneIcon(zone)} ${zone.label} (${items.size})", style = MaterialTheme.typography.titleMedium)
                 }
                 items(items, key = { it.id }) { item ->
-                    InventoryRow(item, onEdit = { onEdit(item.id) }, onDelete = { onDelete(item.id) }, onAdjust = { onAdjust(item.id, it) })
+                    InventoryRow(item, onEdit = { onEdit(item.id) }, onDelete = { onDelete(item.id) }, onAdjust = { onAdjust(item.id, it) }, onWaste = { onWaste(item.id) })
                 }
             }
         }
@@ -113,7 +114,7 @@ fun InventoryScreen(
 }
 
 @Composable
-private fun InventoryRow(item: FoodItem, onEdit: () -> Unit, onDelete: () -> Unit, onAdjust: (Double) -> Unit) {
+private fun InventoryRow(item: FoodItem, onEdit: () -> Unit, onDelete: () -> Unit, onAdjust: (Double) -> Unit, onWaste: () -> Unit) {
     val today = LocalDate.now().toEpochDay()
     val expired = item.expiryEpochDay != null && item.expiryEpochDay < today
     val soon = item.expiryEpochDay != null && item.expiryEpochDay in today..(today + 3)
@@ -145,6 +146,7 @@ private fun InventoryRow(item: FoodItem, onEdit: () -> Unit, onDelete: () -> Uni
             IconButton(onClick = { onAdjust(1.0) }) { Icon(Icons.Filled.Add, contentDescription = "Increase") }
             IconButton(onClick = onEdit) { Text("✏️") }
             IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
+            IconButton(onClick = onWaste) { Text("🗑️") }
         }
     }
 }
