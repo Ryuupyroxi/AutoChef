@@ -31,4 +31,5 @@
 - No Android SDK in sandbox → APK only via GitHub Actions CI; domain compile via kotlinc if toolchain lands
 
 ## Heartbeat log
-- 2026-12-15T07:0xZ — PROGRESS.md created; heartbeat task "Auto Chef build loop" registered (cron 0 */3 * * * + on_heartbeat). NEXT: source sanity pass (step 1-2 above).
+- 2026-12-15T07:0xZ — PROGRESS.md created; heartbeat tasks registered: cron 66874978 "Auto Chef build loop" (0 */3 * * *) + heartbeat 3e2e7b94 "Auto Chef heartbeat check" (on_heartbeat). NEXT: source sanity pass (step 1-2 above).
+- 2026-12-15T07:1xZ — First commit 54e862b (40 files) landed in MIRROR repo /root/.local/state/auto-chef (Android shared-storage perms on /root/projects block git object subdirs there: "unable to write .git/objects/xx/... No such file or directory" despite writable parent — known sandbox quirk). Working tree stays at /root/projects/auto-chef; heartbeat syncs commit mirror after each slice. NEXT: source sanity pass.
