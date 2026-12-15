@@ -9,6 +9,11 @@
 **Flagged current project:** 2026-12-15 (Senpai) — heartbeat priority #1
 **Memory key:** `active_task:auto_chef_app`
 
+## Senpai directive (2026-12-15) — LOCAL BUILD ONLY
+- **GitHub access is DEFERRED** ("I'll worry about github access later"). Do NOT spend heartbeat runs on PAT fixes, pushes, or CI watching until Senpai says otherwise. Local commits in the mirror repo (/root/.local/state/auto-chef) are fine and encouraged.
+- **Local build is the priority:** source sanity pass, local compile-check (kotlinc for the pure domain layer if obtainable; Java 17 exists in sandbox), unit-test logic verified locally where possible, fix compile-level issues before any GitHub step.
+- **Status-after-start rule (Senpai, explicit):** after anything is started in this project — in chat or on heartbeat — immediately update BOTH this PROGRESS.md (dated line: started/done, verification, blocker, single next task) AND memory key `active_task:auto_chef_app`. No silent slices, no stale status.
+
 ## Done & verified (on disk 2026-12-15)
 - [x] Domain: Models.kt (DietType, FitnessGoal, UserProfile.showFitnessTab, Nutrition, Recipe, FoodItem), RecipeMatcher.kt (tokens/singularize/synonyms, weighted scoring, filters, 7 sorts), SeedData.kt (12 recipes, starter inventory, pantry staples)
 - [x] Data: Room Entities/Daos/AppDatabase, AutoChefRepository (inventory CRUD, shopping lists, profile in SharedPreferences incl. showFitnessTab + dailyProteinTargetG), Vision: IngredientDetector (ML Kit label+OCR), BarcodeScanner stub, demoScan
@@ -27,9 +32,10 @@
 8. [ ] Phase 5: remote recipe API behind repository, barcode product lookup, backup/export JSON
 
 ## Blockers
-- GitHub PAT dead (401) → no pushes until Senpai issues fresh PAT (runbook in README step above)
+- GitHub: DEFERRED by Senpai (2026-12-15). PAT dead (401) but out of scope until Senpai revisits; local mirror commits only.
 - No Android SDK in sandbox → APK only via GitHub Actions CI; domain compile via kotlinc if toolchain lands
 
 ## Heartbeat log
 - 2026-12-15T07:0xZ — PROGRESS.md created; heartbeat tasks registered: cron 66874978 "Auto Chef build loop" (0 */3 * * *) + heartbeat 3e2e7b94 "Auto Chef heartbeat check" (on_heartbeat). NEXT: source sanity pass (step 1-2 above).
 - 2026-12-15T07:1xZ — First commit 54e862b (40 files) landed in MIRROR repo /root/.local/state/auto-chef (Android shared-storage perms on /root/projects block git object subdirs there: "unable to write .git/objects/xx/... No such file or directory" despite writable parent — known sandbox quirk). Working tree stays at /root/projects/auto-chef; heartbeat syncs commit mirror after each slice. NEXT: source sanity pass.
+- 2026-12-15T07:00Z — Senpai directive applied: LOCAL-ONLY build focus, GitHub deferred, status-after-any-start rule in force. Local check this run: kotlin files + showFitnessTab/FITNESS wiring grepped (see chat report). NEXT: local source sanity pass — kotlinc domain compile-check or manual ref audit of UI screens vs Models.kt.
