@@ -22,8 +22,8 @@
 - [x] Unit tests: RecipeMatcherTest.kt (19 tests: matching, scoring, expiry, filters, sorts, profile→filter, shopping merge)
 
 ## Known gaps / next steps (in order)
-1. [ ] Kotlin compile-check of domain layer (kotlinc not available in sandbox yet; CI is the gate) — spot-check imports/typos in UI screens against Models fields (Recipe fields: proteinPerServing/caloriesPerServing are computed vals; FoodItem.source is ItemSource enum; DetectedIngredient fields)
-2. [ ] Full-source sanity pass: grep for unresolved refs (e.g. RecipeSort entries, StatCard params, MatchBadge), fix compile errors CI will hit
+1. [x] Kotlin compile-check of domain layer — DONE 2026-12-15T11:54Z: kotlinc 2.0.20 (`/root/tools/kotlinc`) compiled Models.kt + RecipeMatcher.kt + SeedData.kt clean (exit 0, 4.7M jar); RecipeMatcherTest ran green locally against /tmp/junit.jar: **OK (19 tests)** in 0.133s. CI still gates the full Android build.
+2. [x] Full-source sanity pass (grep-level) — DONE 2026-12-15T11:54Z: RecipeSort entries in UI match Models.kt enum (BEST_MATCH/FEWEST_MISSING/QUICKEST/HIGHEST_PROTEIN/LOWEST_CALORIES/EASIEST/EXPIRING_SOON; fitness sorts gated correctly in RecipesScreen); StatCard(title,value,subtitle,modifier) + MatchBadge(match: RecipeMatch) defined in ui/components/Common.kt and call sites match; formatQty defined in InventoryScreen.kt (same ui.screens package, so RecipeDetail/Shopping call it without import — correct); ShoppingItem domain type in AutoChefRepository.kt distinct from ShoppingItemEntity — imports verified. Full Compose compile still needs Android SDK/CI.
 3. [ ] README.md with PAT fix runbook (fresh PAT → memory_store github_pat → ~/.git-credentials → verify /user 200 → push)
 4. [ ] Git init + first commit locally once clean; push BLOCKED until fresh GitHub PAT (stored PAT = 401, ~/.git-credentials = 0 bytes — see memory github_pat)
 5. [ ] After push: watch GitHub Actions (testDebugUnitTest must pass, APK artifact downloads)
