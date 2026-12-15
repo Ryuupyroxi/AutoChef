@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.autochef.app.AutoChefUiState
 import com.autochef.app.domain.DetectedIngredient
+import com.autochef.app.domain.ExpiryOcr
 import com.autochef.app.domain.FoodItem
 import com.autochef.app.domain.ItemCategory
 import com.autochef.app.domain.ItemSource
@@ -163,24 +165,52 @@ fun AddItemScreen(
 
         // ---- Pending detections (confirm UI) ----
         if (state.pendingDetections.isNotEmpty()) {
+            // Editable expiry per card (keyed by index): OCR proposes, Senpai edits — confirm-before-save.
+            val expiryEdits = remember(state.pendingDetections) {
+                mutableStateMapOf<Int, String>().apply {
+                    state.pendingDetections.forEachIndexed { i, d -> put(i, ExpiryOcr.formatEditable(d.expiryEpochDay)) }
+                }
+            }
             Text("👀 We spotted these — check & confirm:", style = MaterialTheme.typography.titleMedium)
-            state.pendingDetections.forEach { d ->
+            state.pendingDetections.forEachIndexed { idx, d ->
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            "${d.emoji} ${d.name} · ${(d.confidence * 100).toInt()}% · ${d.zone.label}",
-                            style = MaterialTheme.typography.bodyMedium
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${d.emoji} ${d.name} · ${(d.confidence * 100).toInt()}% · ${d.zone.label}",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(d.source.label, style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedTextField(
+                            value = expiryEdits[idx] ?: "",
+                            onValueChange = { expiryEdits[idx] = it },
+                            label = { Text("Expires (yyyy-MM-dd, blank = none)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Text(d.source.label, style = MaterialTheme.typography.bodySmall)
+                        if (d.expiryRaw.isNotBlank()) {
+                            Text(
+                                "🏷️ Read on label: ${d.expiryRaw} — fix it above if OCR misread it",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { onConfirmDetections(state.pendingDetections) }, modifier = Modifier.weight(1f)) {
+                Button(onClick = {
+                    onConfirmDetections(state.pendingDetections.mapIndexed { i, d ->
+                        d.copy(expiryEpochDay = ExpiryOcr.parseEditableField(expiryEdits[i] ?: ""))
+                    })
+                }, modifier = Modifier.weight(1f)) {
                     Text("✓ Add all to kitchen")
                 }
                 OutlinedButton(onClick = onDiscardDetections, modifier = Modifier.weight(1f)) {

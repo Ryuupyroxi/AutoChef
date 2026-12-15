@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import com.autochef.app.domain.DetectedIngredient
+import com.autochef.app.domain.ExpiryOcr
 import com.autochef.app.domain.ItemCategory
 import com.autochef.app.domain.ItemSource
 import com.autochef.app.domain.SeedData
@@ -102,11 +103,18 @@ object IngredientDetector {
             labeler.close()
         }
 
-        // 2) OCR text on packaging
+        // 2) OCR text on packaging + expiry date proposal.
+        // RAW text is parsed FIRST (the food-word pass below strips digits,
+        // which would destroy dates). The expiry attaches to the proposal
+        // whose name is mentioned nearest the date in the OCR text; if only
+        // one proposal exists it gets it. Single proposal total -> attach
+        // regardless. Expiry is a *proposal*: confirm UI shows it editable.
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             val visionText = recognizer.process(image).await()
-            val words = visionText.text.lowercase()
+            val rawText = visionText.text
+            val lowerRaw = rawText.lowercase()
+            val words = lowerRaw
                 .replace(Regex("[^a-z ]"), " ").split(Regex("\\s+")).filter { it.length >= 3 }
             words.forEach { word ->
                 val known = KNOWN_FOODS[word]
@@ -117,6 +125,17 @@ object IngredientDetector {
                         source = ItemSource.PHOTO, rawLabel = "OCR: $word"
                     )
                 }
+            }
+            val hit = ExpiryOcr.findExpiry(rawText)
+            if (hit != null && proposals.isNotEmpty()) {
+                val targetKey = proposals.keys.minByOrNull { key ->
+                    val idx = lowerRaw.indexOf(key)
+                    if (idx < 0) Int.MAX_VALUE else kotlin.math.abs(idx - rawText.indexOf(hit.raw, ignoreCase = true).coerceAtLeast(0))
+                } ?: proposals.keys.first()
+                proposals[targetKey] = proposals.getValue(targetKey).copy(
+                    expiryEpochDay = hit.epochDay,
+                    expiryRaw = hit.raw
+                )
             }
         } catch (e: Exception) {
             // OCR unavailable — label proposals (if any) still returned.
@@ -140,7 +159,7 @@ object IngredientDetector {
     /** Simulated fridge scan for emulator / no-camera testing of the confirm flow. */
     fun demoScan(): List<DetectedIngredient> = listOf(
         DetectedIngredient("Eggs", "🥚", 0.94, ItemCategory.DAIRY, StorageZone.FRIDGE, ItemSource.PHOTO, "demo"),
-        DetectedIngredient("Milk", "🥛", 0.91, ItemCategory.DAIRY, StorageZone.FRIDGE, ItemSource.PHOTO, "demo"),
+        DetectedIngredient("Milk", "🥛", 0.91, ItemCategory.DAIRY, StorageZone.FRIDGE, ItemSource.PHOTO, "demo", expiryEpochDay = 20807L, expiryRaw = "12/20/2026"),
         DetectedIngredient("Cheddar cheese", "🧀", 0.88, ItemCategory.DAIRY, StorageZone.FRIDGE, ItemSource.PHOTO, "demo"),
         DetectedIngredient("Tomatoes", "🍅", 0.82, ItemCategory.PRODUCE, StorageZone.FRIDGE, ItemSource.PHOTO, "demo"),
         DetectedIngredient("Spinach", "🥬", 0.79, ItemCategory.PRODUCE, StorageZone.FRIDGE, ItemSource.PHOTO, "demo"),

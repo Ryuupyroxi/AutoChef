@@ -173,5 +173,9 @@ data class DetectedIngredient(
     val category: ItemCategory = ItemCategory.OTHER,
     val zone: StorageZone = StorageZone.PANTRY,
     val source: ItemSource = ItemSource.PHOTO,
-    val rawLabel: String = ""
+    val rawLabel: String = "",
+    /** Expiry proposed from label OCR (epoch day) — editable in confirm UI before save. */
+    val expiryEpochDay: Long? = null,
+    /** Raw date text the proposal came from, shown as a caption in confirm UI. */
+    val expiryRaw: String = ""
 )

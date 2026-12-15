@@ -170,6 +170,7 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
                         unit = "pc",
                         category = d.category,
                         zone = zoneOverride ?: d.zone,
+                        expiryEpochDay = d.expiryEpochDay,
                         source = d.source,
                         confidence = d.confidence
                     )
