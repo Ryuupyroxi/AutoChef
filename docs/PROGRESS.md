@@ -1,0 +1,34 @@
+# Auto Chef — Progress Log
+
+> **Heartbeat source of truth.** Every heartbeat run reads `active_task:auto_chef_app` (memory)
+> AND this file, continues the first unfinished step, then updates BOTH with what was done,
+> how it was verified, and the single next task. Never re-do a DONE step. Never claim
+> completion without verification output.
+
+**Repo:** /root/projects/auto-chef (Kotlin + Jetpack Compose, Android)
+**Flagged current project:** 2026-12-15 (Senpai) — heartbeat priority #1
+**Memory key:** `active_task:auto_chef_app`
+
+## Done & verified (on disk 2026-12-15)
+- [x] Domain: Models.kt (DietType, FitnessGoal, UserProfile.showFitnessTab, Nutrition, Recipe, FoodItem), RecipeMatcher.kt (tokens/singularize/synonyms, weighted scoring, filters, 7 sorts), SeedData.kt (12 recipes, starter inventory, pantry staples)
+- [x] Data: Room Entities/Daos/AppDatabase, AutoChefRepository (inventory CRUD, shopping lists, profile in SharedPreferences incl. showFitnessTab + dailyProteinTargetG), Vision: IngredientDetector (ML Kit label+OCR), BarcodeScanner stub, demoScan
+- [x] UI: Theme, Common components, MainActivity (5 tabs + conditional FITNESS tab via visibleTabs(), bounce-to-Home when hidden), AutoChefViewModel (todayMeals session logging, setShowFitnessTab), screens: AddItem, Recipes (fitness sorts gated), RecipeDetail, Shopping, Profile (Show Fitness switch), Home (fitness stat gated), Inventory, FitnessScreen (today totals, goal picks, hide button)
+- [x] Build scaffold: settings/build.gradle.kts, app/build.gradle.kts (Compose BOM 2024.10.01, Room+KSP, CameraX 1.4.1, ML Kit), AndroidManifest (CAMERA perm, ML Kit meta-data), res/values+drawable+mipmap icon, gradle-wrapper.jar (verified zip, GradleWrapperMain present), gradlew stub, .github/workflows/android.yml (JDK17 + SDK35, testDebugUnitTest + assembleDebug + APK artifact)
+- [x] Unit tests: RecipeMatcherTest.kt (19 tests: matching, scoring, expiry, filters, sorts, profile→filter, shopping merge)
+
+## Known gaps / next steps (in order)
+1. [ ] Kotlin compile-check of domain layer (kotlinc not available in sandbox yet; CI is the gate) — spot-check imports/typos in UI screens against Models fields (Recipe fields: proteinPerServing/caloriesPerServing are computed vals; FoodItem.source is ItemSource enum; DetectedIngredient fields)
+2. [ ] Full-source sanity pass: grep for unresolved refs (e.g. RecipeSort entries, StatCard params, MatchBadge), fix compile errors CI will hit
+3. [ ] README.md with PAT fix runbook (fresh PAT → memory_store github_pat → ~/.git-credentials → verify /user 200 → push)
+4. [ ] Git init + first commit locally once clean; push BLOCKED until fresh GitHub PAT (stored PAT = 401, ~/.git-credentials = 0 bytes — see memory github_pat)
+5. [ ] After push: watch GitHub Actions (testDebugUnitTest must pass, APK artifact downloads)
+6. [ ] Phase 3: canonical ingredient taxonomy + unit conversion; expiry OCR; portion decrement already in cookRecipe
+7. [ ] Phase 4: cook streaks, waste stats, expiry notifications (WorkManager)
+8. [ ] Phase 5: remote recipe API behind repository, barcode product lookup, backup/export JSON
+
+## Blockers
+- GitHub PAT dead (401) → no pushes until Senpai issues fresh PAT (runbook in README step above)
+- No Android SDK in sandbox → APK only via GitHub Actions CI; domain compile via kotlinc if toolchain lands
+
+## Heartbeat log
+- 2026-12-15T07:0xZ — PROGRESS.md created; heartbeat task "Auto Chef build loop" registered (cron 0 */3 * * * + on_heartbeat). NEXT: source sanity pass (step 1-2 above).
