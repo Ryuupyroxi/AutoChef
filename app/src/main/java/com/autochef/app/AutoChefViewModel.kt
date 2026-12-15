@@ -100,15 +100,22 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
     }
 
     private val _stateShopping = MutableStateFlow<List<ShoppingItem>>(emptyList())
+    private val _todayMeals = MutableStateFlow<List<RecipeMatch>>(emptyList())
+
+    /** Transient detection/message flows collapsed to a single Triple so the
+     *  outer combine stays within the 5-flow overload (coroutines 1.8.1). */
+    private val transientFlow = combine(_message, _pendingDetections, _detecting) { msg, pending, detecting ->
+        Triple(msg, pending, detecting)
+    }
 
     /** Full UI state merging DB flows + transient detection/message state + shopping items. */
     val state: StateFlow<AutoChefUiState> = combine(
-        uiState, _message, _pendingDetections, _detecting, _stateShopping, _todayMeals
-    ) { base, msg, pending, detecting, shopItems, todayMeals ->
+        uiState, transientFlow, _stateShopping, _todayMeals
+    ) { base, triple, shopItems, todayMeals ->
         base.copy(
-            message = msg,
-            pendingDetections = pending,
-            detecting = detecting,
+            message = triple.first,
+            pendingDetections = triple.second,
+            detecting = triple.third,
             shoppingItems = shopItems,
             selectedListId = base.selectedListId ?: base.shoppingLists.firstOrNull()?.id,
             todayMeals = todayMeals
@@ -218,7 +225,6 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
         return RecipeMatcher.matchRecipes(listOf(recipe), inv, RecipeFilter()).firstOrNull()
     }
 
-    private val _todayMeals = MutableStateFlow<List<RecipeMatch>>(emptyList())
 
     fun cookRecipe(match: RecipeMatch) = viewModelScope.launch {
         repo.cookRecipe(match.have)

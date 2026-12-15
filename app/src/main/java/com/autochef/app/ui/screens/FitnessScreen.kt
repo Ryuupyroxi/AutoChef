@@ -54,8 +54,8 @@ fun FitnessScreen(
         .take(6)
 
     val logged = state.todayMeals
-    val kcal = logged.sumOf { it.caloriesPerServing }
-    val protein = logged.sumOf { it.proteinPerServing }
+    val kcal = logged.sumOf { it.recipe.caloriesPerServing }
+    val protein = logged.sumOf { it.recipe.proteinPerServing }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),

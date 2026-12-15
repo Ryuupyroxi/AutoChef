@@ -3,6 +3,7 @@ package com.autochef.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -111,16 +112,18 @@ fun AutoChefApp(vm: AutoChefViewModel = viewModel()) {
         val contentModifier = Modifier.padding(padding)
 
         when {
-            showAddItem -> AddItemScreen(
-                state = state,
-                onBack = { showAddItem = false },
-                onSave = { item -> vm.saveFood(item) },
-                onConfirmDetections = { detected -> vm.confirmDetections(detected) },
-                onDiscardDetections = { vm.discardDetections() },
-                onPhotoUri = { uri -> vm.detectFromPhoto(uri) },
-                onDemoScan = { vm.runDemoScan() },
-                onBarcode = { code -> vm.onBarcodeScanned(code) }
-            ).let { contentModifier }
+            showAddItem -> Box(modifier = contentModifier) {
+                AddItemScreen(
+                    state = state,
+                    onBack = { showAddItem = false },
+                    onSave = { item -> vm.saveFood(item) },
+                    onConfirmDetections = { detected -> vm.confirmDetections(detected) },
+                    onDiscardDetections = { vm.discardDetections() },
+                    onPhotoUri = { uri -> vm.detectFromPhoto(uri) },
+                    onDemoScan = { vm.runDemoScan() },
+                    onBarcode = { code -> vm.onBarcodeScanned(code) }
+                )
+            }
 
             selectedRecipeId != null -> {
                 val match = vm.matchFor(selectedRecipeId!!)
