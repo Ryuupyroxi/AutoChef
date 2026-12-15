@@ -212,6 +212,71 @@ class RecipeMatcherTest {
         assertEquals("Tacos", milk.sourceRecipe)
     }
 
+    // ---- Phase 3: canonical taxonomy + unit conversion ----
+
+    @Test fun taxonomy_canonicalAndDisplay() {
+        assertEquals("chicken breast", IngredientTaxonomy.canonicalKey("Chicken"))
+        assertEquals("chicken breast", IngredientTaxonomy.canonicalKey("Chicken Breasts"))
+        assertEquals("heavy cream", IngredientTaxonomy.canonicalKey("Whipping cream"))
+        assertEquals("egg", IngredientTaxonomy.canonicalKey("Eggs"))
+        assertEquals("Egg", IngredientTaxonomy.canonicalName("eggs"))
+        assertEquals(null, IngredientTaxonomy.canonicalKey("Saffron threads"))
+    }
+
+    @Test fun units_sameFamilyConversions() {
+        assertEquals(1000.0, IngredientTaxonomy.convert(1.0, "kg", "g")!!, 0.001)
+        assertEquals(1000.0, IngredientTaxonomy.convert(1.0, "L", "ml")!!, 0.001)
+        assertEquals(240.0, IngredientTaxonomy.convert(1.0, "cup", "ml")!!, 0.001)
+        assertEquals(15.0, IngredientTaxonomy.convert(1.0, "tbsp", "ml")!!, 0.001)
+        assertEquals(3.0, IngredientTaxonomy.convert(3.0, "pc", "pc")!!, 0.001)
+        assertEquals(null, IngredientTaxonomy.convert(1.0, "pc", "g", "milk"))
+    }
+
+    @Test fun units_crossFamilyUsesDensity() {
+        // 1 cup milk ≈ 240 ml × 1.03 g/ml ≈ 247 g
+        assertEquals(247.2, IngredientTaxonomy.convert(1.0, "cup", "g", "milk")!!, 0.5)
+        assertEquals(null, IngredientTaxonomy.convert(1.0, "cup", "g"))
+        assertTrue(IngredientTaxonomy.covers(1.0, "L", 1.0, "cup", "milk"))
+        assertFalse(IngredientTaxonomy.covers(1.0, "pc", 1.0, "cup", "milk"))
+    }
+
+    @Test fun match_quantityCoveredAcrossUnits() {
+        val r = recipe(ingredients = listOf(RecipeIngredient("Milk", 1.0, "cup")))
+        val m = RecipeMatcher.matchRecipes(listOf(r), listOf(item("Milk", qty = 1.0)), RecipeFilter(), today)
+        // inventory item() defaults to "pc" → count cannot cover a cup → missing
+        assertEquals(0, m.single().have.size)
+        val m2 = RecipeMatcher.matchRecipes(listOf(r),
+            listOf(FoodItem(name = "Milk", quantity = 1.0, unit = "L")), RecipeFilter(), today)
+        assertEquals(1, m2.single().have.size)
+    }
+
+    @Test fun match_quantityShortfallIsMissing() {
+        val r = recipe(ingredients = listOf(RecipeIngredient("Rice", 500.0, "g")))
+        val short = FoodItem(name = "Rice", quantity = 0.4, unit = "kg")
+        val enough = FoodItem(name = "Rice", quantity = 0.6, unit = "kg")
+        assertEquals(1, RecipeMatcher.matchRecipes(listOf(r), listOf(short), RecipeFilter(), today).single().missing.size)
+        assertEquals(1, RecipeMatcher.matchRecipes(listOf(r), listOf(enough), RecipeFilter(), today).single().have.size)
+    }
+
+    @Test fun match_unknownIngredientPresenceFallback() {
+        val r = recipe(ingredients = listOf(RecipeIngredient("Saffron")))
+        val m = RecipeMatcher.matchRecipes(listOf(r), listOf(item("saffron")), RecipeFilter(), today)
+        assertEquals(1, m.single().have.size)
+    }
+
+    @Test fun shopping_mergesAcrossSameFamilyUnits() {
+        val items = ShoppingListEngine.itemsFromMissing(listOf(
+            RecipeIngredient("Milk", 500.0, "ml"),
+            RecipeIngredient("Milk", 0.5, "L"),
+            RecipeIngredient("Milk", 1.0, "pc")
+        ), "Test")
+        // ml+L merge into 1000 ml; pc stays separate (different family)
+        assertEquals(2, items.size)
+        val volume = items.first { it.unit == "ml" }
+        assertEquals(1000.0, volume.quantity, 0.001)
+        assertEquals("Milk", volume.name)
+    }
+
     @Test fun shopping_mergeKeepsExistingAndSums() {
         val existing = listOf(PreparedShoppingItem("Milk", "🥛", 1.0, "L", "Old recipe"))
         val incoming = listOf(PreparedShoppingItem("Milk", "🥛", 2.0, "L", "New recipe"))

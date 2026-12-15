@@ -5,10 +5,12 @@ import java.time.LocalDate
 /**
  * Pure-Kotlin matching engine (no Android deps → unit-testable on the JVM).
  *
- * MVP name matching is heuristic: tokenize → singularize → synonym-expand →
- * token-set intersection. Known limitation: quantity/unit compatibility is not
- * fully modeled (having "1 pc" of milk counts as having milk). Phase 3 adds a
- * canonical ingredient taxonomy with unit conversion.
+ * Name matching is canonical-first (IngredientTaxonomy): known ingredients match
+ * by canonical identity plus a quantity check in a common unit; anything outside
+ * the taxonomy falls back to token/synonym matching (presence-only, as before
+ * Phase 3). Quantity/unit compatibility within a family (kg↔g, L↔ml, cup↔tbsp…)
+ * and weight↔volume via density now count — having "1 pc" of milk no longer
+ * satisfies a recipe that needs a cup.
  */
 object RecipeMatcher {
 
@@ -100,9 +102,9 @@ object RecipeMatcher {
     ): RecipeMatch {
         val have = mutableListOf<RecipeIngredient>()
         val missing = mutableListOf<RecipeIngredient>()
+        val consumed = mutableMapOf<Pair<String, String>, Double>()
         recipe.ingredients.forEach { ing ->
-            val found = usable.any { namesMatch(it.name, ing.name) }
-            (if (found) have else missing).add(ing)
+            (if (isCovered(ing, usable, consumed)) have else missing).add(ing)
         }
         var earned = 0.0; var possible = 0.0
         recipe.ingredients.forEach { ing ->
@@ -114,6 +116,49 @@ object RecipeMatcher {
         val usesExpiring = have.any { h -> expiringNames.any { e -> namesMatch(e, h.name) } }
         return RecipeMatch(recipe, have, missing, score, usesExpiring)
     }
+
+    /**
+     * Canonical+quantity coverage. Falls back to presence-only when no convertible
+     * stock exists for a canonical ingredient (packs of unknown size, counts that
+     * cannot convert) — coverage bookkeeping only applies to convertible stock.
+     */
+    private fun isCovered(
+        ing: RecipeIngredient,
+        usable: List<FoodItem>,
+        consumed: MutableMap<Pair<String, String>, Double>
+    ): Boolean {
+        val canonical = IngredientTaxonomy.canonicalKey(ing.name)
+            ?: return usable.any { namesMatch(it.name, ing.name) }
+        val candidates = usable.filter { IngredientTaxonomy.canonicalKey(it.name) == canonical }
+        if (candidates.isEmpty()) return false
+        val primary = candidates.first()
+        val required = ing.quantity
+        val requiredBase = baseQuantity(required, ing.unit, canonical)
+            ?: return IngredientTaxonomy.covers(primary.quantity, primary.unit, required, ing.unit, canonical)
+                      || candidates.any { namesMatch(it.name, ing.name) }
+        val key = primary.name.lowercase() to primary.unit.lowercase()
+        val used = consumed[key] ?: 0.0
+        var totalBase = 0.0
+        var anyConvertible = false
+        candidates.forEach { item ->
+            baseQuantity(item.quantity, item.unit, canonical)?.let { base ->
+                anyConvertible = true
+                totalBase += base
+            }
+        }
+        if (!anyConvertible) return true
+        if (totalBase - used + 1e-9 >= requiredBase) {
+            consumed[key] = used + requiredBase
+            return true
+        }
+        return false
+    }
+
+    /** Quantity in the ingredient's base unit (g, ml, or pc); grams preferred, then ml, then counts. */
+    private fun baseQuantity(qty: Double, unit: String, canonical: String?): Double? =
+        IngredientTaxonomy.toGrams(qty, unit, canonical)
+            ?: IngredientTaxonomy.toMl(qty, unit, canonical)
+            ?: IngredientTaxonomy.toBase(qty, unit)
 
     private fun passes(m: RecipeMatch, f: RecipeFilter): Boolean {
         val r = m.recipe
@@ -169,29 +214,47 @@ object RecipeMatcher {
 /** Shopping-list merge logic (prefixed to stay framework-free). */
 object ShoppingListEngine {
 
-    /** Convert missing recipe ingredients into shopping items, merging normalized duplicates. */
+    /**
+     * Canonical merge key: canonical identity (or normalized name) + unit
+     * family. Same-family units (g/kg, ml/L/cup/tbsp) merge into the first-seen
+     * unit via conversion; counts merge only with the same unit. Different
+     * families never merge, so "1 L milk" and "1 pc milk" stay separate.
+     */
+    private fun mergeKey(name: String, unit: String): String {
+        val identity = IngredientTaxonomy.canonicalKey(name) ?: RecipeMatcher.normalizeName(name)
+        val family = IngredientTaxonomy.familyOf(unit)?.name ?: unit.lowercase()
+        return "$identity|$family"
+    }
+
+    /** Convert missing recipe ingredients into shopping items, merging canonical duplicates. */
     fun itemsFromMissing(missing: List<RecipeIngredient>, sourceRecipe: String?): List<PreparedShoppingItem> {
         val byKey = linkedMapOf<String, PreparedShoppingItem>()
         missing.forEach { ing ->
-            val key = RecipeMatcher.normalizeName(ing.name) + "|" + ing.unit.lowercase()
+            val key = mergeKey(ing.name, ing.unit)
             val existing = byKey[key]
             byKey[key] = if (existing == null) {
-                PreparedShoppingItem(ing.name, ing.emoji, ing.quantity, ing.unit, sourceRecipe)
+                PreparedShoppingItem(IngredientTaxonomy.canonicalName(ing.name), ing.emoji, ing.quantity, ing.unit, sourceRecipe)
             } else {
-                existing.copy(quantity = existing.quantity + ing.quantity)
+                val converted = IngredientTaxonomy.convert(ing.quantity, ing.unit, existing.unit,
+                    IngredientTaxonomy.canonicalKey(ing.name)) ?: ing.quantity
+                existing.copy(quantity = existing.quantity + converted)
             }
         }
         return byKey.values.toList()
     }
 
-    /** Merge a new batch into an existing list, summing quantities for normalized name+unit matches. */
+    /** Merge a new batch into an existing list, summing canonical name+unit-family matches. */
     fun merge(existing: List<PreparedShoppingItem>, incoming: List<PreparedShoppingItem>): List<PreparedShoppingItem> {
         val byKey = linkedMapOf<String, PreparedShoppingItem>()
         (existing + incoming).forEach { item ->
-            val key = RecipeMatcher.normalizeName(item.name) + "|" + item.unit.lowercase()
+            val key = mergeKey(item.name, item.unit)
             val prev = byKey[key]
             byKey[key] = if (prev == null) item
-            else prev.copy(quantity = prev.quantity + item.quantity, sourceRecipe = prev.sourceRecipe ?: item.sourceRecipe)
+            else {
+                val converted = IngredientTaxonomy.convert(item.quantity, item.unit, prev.unit,
+                    IngredientTaxonomy.canonicalKey(item.name)) ?: item.quantity
+                prev.copy(quantity = prev.quantity + converted, sourceRecipe = prev.sourceRecipe ?: item.sourceRecipe)
+            }
         }
         return byKey.values.toList()
     }

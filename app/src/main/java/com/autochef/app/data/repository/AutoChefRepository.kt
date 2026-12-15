@@ -13,6 +13,7 @@ import com.autochef.app.domain.ItemCategory
 import com.autochef.app.domain.ItemSource
 import com.autochef.app.domain.PreparedShoppingItem
 import com.autochef.app.domain.Recipe
+import com.autochef.app.domain.IngredientTaxonomy
 import com.autochef.app.domain.RecipeIngredient
 import com.autochef.app.domain.RecipeMatcher
 import com.autochef.app.domain.SeedData
@@ -107,14 +108,21 @@ class AutoChefRepository(context: Context) {
         if (next == 0.0) dao.delete(id) else dao.setQuantity(id, next)
     }
 
-    /** Decrement stock for ingredients actually used in a cooked recipe. */
+    /**
+     * Decrement stock for ingredients actually used in a cooked recipe.
+     * Same-unit and same-family quantities convert into the inventory row's
+     * unit (canonical density for weight↔volume); unconvertible rows fall
+     * back to presence-only decrement of the raw numbers, never below zero.
+     */
     suspend fun cookRecipe(matchHave: List<RecipeIngredient>) = withContext(Dispatchers.IO) {
         val dao = db.foodItemDao()
         val all = dao.observeAll().first().map { it.toDomain() }
         matchHave.forEach { ing ->
             val hit = all.firstOrNull { RecipeMatcher.namesMatch(it.name, ing.name) }
             if (hit != null) {
-                val next = (hit.quantity - ing.quantity).coerceAtLeast(0.0)
+                val canonical = IngredientTaxonomy.canonicalKey(ing.name)
+                val needed = IngredientTaxonomy.convert(ing.quantity, ing.unit, hit.unit, canonical) ?: ing.quantity
+                val next = (hit.quantity - needed).coerceAtLeast(0.0)
                 if (next <= 0.0) dao.delete(hit.id) else dao.setQuantity(hit.id, next)
             }
         }
