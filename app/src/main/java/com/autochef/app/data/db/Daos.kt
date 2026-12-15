@@ -29,6 +29,9 @@ interface FoodItemDao {
 
     @Query("DELETE FROM food_items WHERE quantity <= 0")
     suspend fun deleteDepleted()
+
+    @Query("DELETE FROM food_items")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -63,6 +66,9 @@ interface ShoppingDao {
     @Query("DELETE FROM shopping_lists WHERE id = :id")
     suspend fun deleteList(id: Long)
 
+    @Query("DELETE FROM shopping_lists")
+    suspend fun deleteAllLists()
+
     @Query("SELECT COUNT(*) FROM shopping_lists")
     suspend fun countLists(): Int
 }
@@ -81,6 +87,9 @@ interface CookDao {
 
     @Query("SELECT COUNT(*) FROM cook_events")
     suspend fun count(): Int
+
+    @Query("DELETE FROM cook_events")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -96,4 +105,7 @@ interface WasteDao {
 
     @Query("SELECT COUNT(*) FROM waste_events")
     suspend fun count(): Int
+
+    @Query("DELETE FROM waste_events")
+    suspend fun deleteAll()
 }

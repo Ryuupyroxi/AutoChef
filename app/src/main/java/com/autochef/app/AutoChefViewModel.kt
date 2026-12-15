@@ -102,6 +102,7 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             repo.ensureSeeded()
+            repo.refreshRecipes()
         }
         // Keep shopping items in sync for the selected list.
         viewModelScope.launch {
@@ -227,18 +228,55 @@ class AutoChefViewModel(application: Application) : AndroidViewModel(application
         _message.value = "Demo scan: tap ✓ on what looks right (simulated fridge photo)"
     }
 
-    fun onBarcodeScanned(code: String) {
-        val item = DetectedIngredient(
-            name = BarcodeScanner.placeholderName(code),
-            emoji = BarcodeScanner.emojiFor(code),
-            confidence = 0.9,
-            category = ItemCategory.OTHER,
-            zone = StorageZone.PANTRY,
-            source = ItemSource.BARCODE,
-            rawLabel = code
-        )
+    fun onBarcodeScanned(code: String) = viewModelScope.launch {
+        _detecting.value = true
+        val product = runCatching { repo.lookupProduct(code) }.getOrNull()
+        val item = if (product != null) {
+            DetectedIngredient(
+                name = product.name,
+                emoji = product.emoji,
+                confidence = product.confidence,
+                category = product.category,
+                zone = product.zone,
+                source = ItemSource.BARCODE,
+                rawLabel = listOf(product.sourceLabel, product.barcode, product.brand)
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+            )
+        } else {
+            DetectedIngredient(
+                name = BarcodeScanner.placeholderName(code),
+                emoji = BarcodeScanner.emojiFor(code),
+                confidence = 0.9,
+                category = ItemCategory.OTHER,
+                zone = StorageZone.PANTRY,
+                source = ItemSource.BARCODE,
+                rawLabel = code
+            )
+        }
         _pendingDetections.value = listOf(item)
-        _message.value = "Barcode $code → review the item before adding"
+        _message.value = if (product != null) {
+            "Barcode lookup found ${product.name} (${product.sourceLabel}) → review before adding"
+        } else {
+            "Barcode $code not found online → review/edit the placeholder before adding"
+        }
+        _detecting.value = false
+    }
+
+    // ---- Backup / export (Phase 5) ----
+
+    fun exportBackup(onReady: (String) -> Unit) = viewModelScope.launch {
+        runCatching { repo.exportBackupJson() }
+            .onSuccess(onReady)
+            .onFailure { _message.value = "Backup export failed: ${it.message}" }
+    }
+
+    fun importBackup(json: String) = viewModelScope.launch {
+        runCatching { repo.importBackupJson(json) }
+            .onSuccess { count ->
+                profileFlow.value = repo.loadProfile()
+                _message.value = "Backup restored: $count record(s) imported 💚"
+            }
+            .onFailure { _message.value = "Backup import failed: ${it.message}" }
     }
 
     // ---- Recipes ----

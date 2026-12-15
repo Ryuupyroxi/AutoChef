@@ -185,7 +185,9 @@ fun AutoChefApp(vm: AutoChefViewModel = viewModel()) {
                 )
                 Tab.PROFILE -> ProfileScreen(
                     state = state,
-                    onSaveProfile = { p -> vm.updateProfile(p) }
+                    onSaveProfile = { p -> vm.updateProfile(p) },
+                    onExportBackup = { ready -> vm.exportBackup(ready) },
+                    onImportBackup = { json -> vm.importBackup(json) }
                 )
             }
         }

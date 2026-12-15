@@ -19,6 +19,13 @@ import com.autochef.app.domain.IngredientTaxonomy
 import com.autochef.app.domain.RecipeIngredient
 import com.autochef.app.domain.RecipeMatcher
 import com.autochef.app.domain.CookEvent
+import com.autochef.app.data.BackupCodec
+import com.autochef.app.data.BackupSnapshot
+import com.autochef.app.data.remote.HttpRecipeApi
+import com.autochef.app.data.remote.OpenFoodFactsProductApi
+import com.autochef.app.data.remote.ProductApi
+import com.autochef.app.data.remote.RecipeApi
+import com.autochef.app.data.remote.RemoteProduct
 import com.autochef.app.domain.SeedData
 import com.autochef.app.domain.ShoppingListEngine
 import com.autochef.app.domain.StorageZone
@@ -32,19 +39,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-data class ShoppingList(val id: Long, val name: String)
-data class ShoppingItem(
-    val id: Long, val listId: Long, val name: String, val emoji: String,
-    val quantity: Double, val unit: String, val checked: Boolean, val sourceRecipe: String?
-)
-
 /**
  * Single source of truth for inventory, shopping lists and the user profile.
- * Recipes come from the offline seed library (Phase 5: remote API behind this seam).
+ * Recipes come from the Phase 5 remote seam merged over the offline seed library;
+ * barcode products and JSON backup/export also live behind this repository.
  */
 class AutoChefRepository(context: Context) {
 
     private val db = AppDatabase.getInstance(context)
+
+    // Phase 5 seams. Defaults keep the app offline-first: recipe endpoint is
+    // blank (seed library only) until Senpai configures a feed; Open Food
+    // Facts lookup is used for barcode proposals with stub fallback.
+    internal var recipeApi: RecipeApi = HttpRecipeApi()
+    internal var productApi: ProductApi = OpenFoodFactsProductApi()
+    @Volatile private var cachedRecipes: List<Recipe> = SeedData.recipes
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("auto_chef_profile", Context.MODE_PRIVATE)
 
@@ -235,10 +244,86 @@ class AutoChefRepository(context: Context) {
         shop.deleteChecked(listId)
     }
 
-    // ---- Recipes (offline seed for MVP) ----
+    // ---- Recipes (Phase 5 remote seam over offline seed) ----
 
-    fun allRecipes(): List<Recipe> = SeedData.recipes
-    fun recipeById(id: String): Recipe? = SeedData.recipes.firstOrNull { it.id == id }
+    fun allRecipes(): List<Recipe> = cachedRecipes
+    fun recipeById(id: String): Recipe? = cachedRecipes.firstOrNull { it.id == id }
+
+    /** Refresh the recipe cache from the remote seam; safe offline (seed fallback). */
+    suspend fun refreshRecipes(query: String = "") {
+        cachedRecipes = runCatching { recipeApi.fetchRecipes(query) }
+            .getOrDefault(SeedData.recipes)
+            .ifEmpty { SeedData.recipes }
+    }
+
+    /** Barcode lookup behind the product seam; null means use editable stub data. */
+    suspend fun lookupProduct(barcode: String): RemoteProduct? =
+        runCatching { productApi.lookupBarcode(barcode) }.getOrNull()
+
+    // ---- Backup / export (Phase 5) ----
+
+    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+        val items = inventoryFlowItems()
+        val lists = db.shoppingDao().observeLists().first().map { ShoppingList(it.id, it.name) }
+        val allItems = mutableListOf<ShoppingItem>()
+        lists.forEach { list ->
+            allItems += db.shoppingDao().observeItems(list.id).first().map {
+                ShoppingItem(it.id, it.listId, it.name, it.emoji, it.quantity, it.unit, it.checked, it.sourceRecipe)
+            }
+        }
+        BackupCodec.encode(
+            BackupSnapshot(
+                exportedAtEpochDay = LocalDate.now().toEpochDay(),
+                profile = loadProfile(),
+                inventory = items,
+                shoppingLists = lists,
+                shoppingItems = allItems,
+                cookEvents = db.cookDao().observeAll().first().map { it.toDomain() },
+                wasteEvents = db.wasteDao().observeAll().first().map { it.toDomain() }
+            )
+        )
+    }
+
+    /**
+     * Restore a backup. This is destructive by design: Senpai must confirm in
+     * the UI before calling it. Shopping list ids are remapped to fresh Room
+     * ids; inventory/history ids are reset so restored rows never collide.
+     */
+    suspend fun importBackupJson(json: String): Int = withContext(Dispatchers.IO) {
+        val snap = BackupCodec.decode(json)
+        db.foodItemDao().deleteAll()
+        db.shoppingDao().deleteAllItems()
+        db.shoppingDao().deleteAllLists()
+        db.cookDao().deleteAll()
+        db.wasteDao().deleteAll()
+
+        snap.inventory.forEach { item -> db.foodItemDao().insert(item.copy(id = 0).toEntity()) }
+        val listIdMap = mutableMapOf<Long, Long>()
+        snap.shoppingLists.forEach { list ->
+            val newId = db.shoppingDao().insertList(ShoppingListEntity(name = list.name))
+            listIdMap[list.id] = newId
+        }
+        if (listIdMap.isEmpty()) {
+            listIdMap[0L] = db.shoppingDao().insertList(ShoppingListEntity(name = "Weekly Groceries"))
+        }
+        snap.shoppingItems.forEach { item ->
+            val target = listIdMap[item.listId] ?: listIdMap.values.first()
+            db.shoppingDao().insertItem(
+                ShoppingItemEntity(
+                    listId = target, name = item.name, emoji = item.emoji, quantity = item.quantity,
+                    unit = item.unit, checked = item.checked, sourceRecipe = item.sourceRecipe
+                )
+            )
+        }
+        snap.cookEvents.forEach { e -> db.cookDao().insert(e.copy(id = 0).toEntity()) }
+        snap.wasteEvents.forEach { e -> db.wasteDao().insert(e.copy(id = 0).toEntity()) }
+        saveProfile(snap.profile)
+        snap.inventory.size + snap.shoppingLists.size + snap.shoppingItems.size +
+            snap.cookEvents.size + snap.wasteEvents.size
+    }
+
+    private suspend fun inventoryFlowItems(): List<FoodItem> =
+        db.foodItemDao().observeAll().first().map { it.toDomain() }
 
     fun expiringSoon(items: List<FoodItem>, days: Int = 3): List<FoodItem> {
         val today = LocalDate.now().toEpochDay()

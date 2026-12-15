@@ -1,5 +1,8 @@
 package com.autochef.app.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,13 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,11 +34,16 @@ import com.autochef.app.domain.DietType
 import com.autochef.app.domain.FitnessGoal
 import com.autochef.app.domain.UserProfile
 import com.autochef.app.ui.components.SectionTitle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileScreen(
     state: AutoChefUiState,
-    onSaveProfile: (UserProfile) -> Unit
+    onSaveProfile: (UserProfile) -> Unit,
+    onExportBackup: ((String) -> Unit) -> Unit = {},
+    onImportBackup: (String) -> Unit = {}
 ) {
     val profile = state.profile
     var diet by remember(profile.diet) { mutableStateOf(profile.diet) }
@@ -130,6 +142,79 @@ fun ProfileScreen(
             "Allergies & dislikes immediately hide recipes containing them.",
             style = MaterialTheme.typography.bodySmall
         )
+
+
+        SectionTitle("💾 Backup & restore")
+        Text(
+            "Export everything (profile, inventory, shopping lists, cook & waste history) to one JSON file. " +
+                "Import replaces the current data — Auto Chef asks you to confirm first.",
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val scope = rememberCoroutineScope()
+        var pendingImportJson by remember { mutableStateOf<String?>(null) }
+
+        val exportLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json")
+        ) { uri: Uri? ->
+            if (uri != null) {
+                onExportBackup { json ->
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(json.toByteArray(Charsets.UTF_8))
+                            } ?: error("Could not open export file")
+                        }
+                    }
+                }
+            }
+        }
+        val importLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val json = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }
+                    if (!json.isNullOrBlank()) pendingImportJson = json
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { exportLauncher.launch("autochef-backup.json") },
+                modifier = Modifier.weight(1f)
+            ) { Text("Export JSON") }
+            OutlinedButton(
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                modifier = Modifier.weight(1f)
+            ) { Text("Import JSON") }
+        }
+
+        if (pendingImportJson != null) {
+            AlertDialog(
+                onDismissRequest = { pendingImportJson = null },
+                title = { Text("Replace all Auto Chef data?") },
+                text = {
+                    Text(
+                        "Importing this backup replaces your current profile, inventory, shopping lists, and history. " +
+                            "This cannot be undone — export a fresh backup first if unsure."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingImportJson?.let(onImportBackup)
+                        pendingImportJson = null
+                    }) { Text("Replace data") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingImportJson = null }) { Text("Cancel") }
+                }
+            )
+        }
 
         Button(
             onClick = {
